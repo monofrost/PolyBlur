@@ -5,17 +5,21 @@ uniform sampler2D PrevSampler;
 
 varying vec2 texCoord;
 
-uniform float Weight = 1.0;
-
-// This is the phosphor shader in super secret settings with a few minor adjustments:
-// 1. i have no idea why phosphor was here in the first place i also had no clue that you can times vec3 by a float why is opengl like this
-// 2. used mix instead of max so like it goes linearly towards the next color or whatever
-// 3. why was there a LerpFactor uniform that wasn't used at all
-// i have no idea how to use opengl help me
+uniform vec2 Config = vec2(0.7, 0.0);
 
 void main() {
     vec4 CurrTexel = texture2D(DiffuseSampler, texCoord);
     vec4 PrevTexel = texture2D(PrevSampler, texCoord);
+    float strength = Config.x;
 
-    gl_FragColor = vec4(mix(PrevTexel.rgb, CurrTexel.rgb, Weight), 1.0);
+    if (Config.y == 0) {
+        gl_FragColor = vec4(max(PrevTexel.rgb * vec3(strength), CurrTexel.rgb), 1.0);
+    } else if (Config.y == 1) {
+        gl_FragColor = vec4(mix(PrevTexel.rgb, CurrTexel.rgb, strength), 1.0);
+    } else {
+        PrevTexel.a = max(0.0, min(PrevTexel.a - 0.325, PrevTexel.a * strength * 0.95));
+
+        vec3 blendedRGB = PrevTexel.rgb * PrevTexel.a + CurrTexel.rgb * (1.0 - PrevTexel.a);
+        gl_FragColor = vec4(blendedRGB, 1.0);
+    }
 }

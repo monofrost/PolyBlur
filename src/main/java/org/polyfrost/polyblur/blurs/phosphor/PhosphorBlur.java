@@ -19,7 +19,8 @@ import java.util.List;
 public class PhosphorBlur {
     private static boolean lastEnabled = false;
 
-    private static final ResourceLocation phosphorBlur = new ResourceLocation("shaders/post/phosphor_motion_blur.json");
+    private static final ResourceLocation phosphorBlur =
+            new ResourceLocation("shaders/post/phosphor_motion_blur.json");
 
     @Subscribe
     private void onRenderTick(RenderEvent event) {
@@ -27,9 +28,9 @@ public class PhosphorBlur {
             return;
         }
 
-        // Only update the shader if one is active
         if (!isShaderActive() || lastEnabled != PolyBlur.instance.config.enabled) {
             lastEnabled = PolyBlur.instance.config.enabled;
+
             if (PolyBlur.instance.config.blurMode == 1) {
                 reloadBlur();
             }
@@ -41,49 +42,90 @@ public class PhosphorBlur {
             return;
         }
 
-        if (!isShaderActive() && PolyBlur.instance.config.enabled && PolyBlur.instance.config.blurMode == 1) {
+        boolean shouldEnable =
+                PolyBlur.instance.config.enabled &&
+                        PolyBlur.instance.config.blurMode == 1;
+
+        if (!isShaderActive() && shouldEnable) {
             try {
-                final ShaderGroup phosphorBlurShader = new ShaderGroup(Minecraft.getMinecraft().getTextureManager(), Minecraft.getMinecraft().getResourceManager(), Minecraft.getMinecraft().getFramebuffer(), phosphorBlur);
-                phosphorBlurShader.createBindFramebuffers(UResolution.getWindowWidth(), UResolution.getWindowHeight());
-                ((EntityRendererHook) Minecraft.getMinecraft().entityRenderer).setPhosphorShader(phosphorBlurShader);
+                ShaderGroup shader = new ShaderGroup(
+                        Minecraft.getMinecraft().getTextureManager(),
+                        Minecraft.getMinecraft().getResourceManager(),
+                        Minecraft.getMinecraft().getFramebuffer(),
+                        phosphorBlur
+                );
+
+                shader.createBindFramebuffers(
+                        UResolution.getWindowWidth(),
+                        UResolution.getWindowHeight()
+                );
+
+                ((EntityRendererHook) Minecraft.getMinecraft().entityRenderer)
+                        .setPhosphorShader(shader);
+
                 reloadIntensity();
             } catch (IOException e) {
                 e.printStackTrace();
             }
-        } else if (isShaderActive() && (!PolyBlur.instance.config.enabled || PolyBlur.instance.config.blurMode != 1)) {
-            final EntityRendererHook entityRenderer = (EntityRendererHook) UMinecraft.getMinecraft().entityRenderer;
-            if (entityRenderer.getPhosphorShader() != null) {
-                entityRenderer.getPhosphorShader().deleteShaderGroup();
+
+        } else if (isShaderActive() && !shouldEnable) {
+            EntityRendererHook hook =
+                    (EntityRendererHook) UMinecraft.getMinecraft().entityRenderer;
+
+            if (hook.getPhosphorShader() != null) {
+                hook.getPhosphorShader().deleteShaderGroup();
             }
 
-            entityRenderer.setPhosphorShader(null);
+            hook.setPhosphorShader(null);
         }
     }
 
     public static void reloadIntensity() {
         try {
-            final List<Shader> listShaders = ((ShaderGroupAccessor) ((EntityRendererHook) UMinecraft.getMinecraft().entityRenderer).getPhosphorShader()).getListShaders();
+            ShaderGroup shaderGroup =
+                    ((EntityRendererHook) UMinecraft.getMinecraft().entityRenderer)
+                            .getPhosphorShader();
 
-            if (listShaders == null) {
+            if (shaderGroup == null) {
                 return;
             }
 
-            for (Shader shader : listShaders) {
-                ShaderUniform su = shader.getShaderManager().getShaderUniform("Weight");
+            List<Shader> shaders =
+                    ((ShaderGroupAccessor) shaderGroup).getListShaders();
 
-                if (su == null) {
+            if (shaders == null) {
+                return;
+            }
+
+            float originalStrength = PolyBlur.instance.config.strength;
+            float phosphorMode = PolyBlur.instance.config.phosphorMode;
+            float strength = originalStrength / 10.0f;
+
+            if (phosphorMode == 0) {
+                strength = 0.7f + (originalStrength / 100.0f) * 3.0f - 0.01f;
+            } else if (phosphorMode == 1) {
+                if (strength >= 1.0f) strength = 0.99f;
+                strength = 1.0f - strength;
+            }
+
+            for (Shader shader : shaders) {
+                ShaderUniform uniform = shader.getShaderManager().getShaderUniform("Config");
+
+                if (uniform == null) {
                     continue;
                 }
 
-                su.set(Math.max(Math.min(1 - ((float) PolyBlur.instance.config.strength / 10) + 0.1F, 1.0F), 0.1F));
+                uniform.set(strength, phosphorMode);
             }
-        } catch (IllegalArgumentException ex) {
+
+        } catch (Exception ex) {
             ex.printStackTrace();
         }
     }
 
     private static boolean isShaderActive() {
-        return ((EntityRendererHook) UMinecraft.getMinecraft().entityRenderer).getPhosphorShader() != null
+        return ((EntityRendererHook) UMinecraft.getMinecraft().entityRenderer)
+                .getPhosphorShader() != null
                 //#if MC<=11202
                 && net.minecraft.client.renderer.OpenGlHelper.shadersSupported
                 //#endif
